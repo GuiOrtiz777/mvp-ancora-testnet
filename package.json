@@ -1,0 +1,16 @@
+{
+  "name": "etherfuse-brl-node",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "start": "npx ts-node-esm index.ts"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "^15.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "ts-node": "^10.9.1",
+    "typescript": "^5.5.0"
+  }
+}
