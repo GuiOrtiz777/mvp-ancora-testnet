@@ -90,8 +90,8 @@ export class EtherfuseClient implements Anchor {
                 "Etherfuse TESOURO is a tokenized representation of Brazil's Tesouro Direto, the federal government's program of short-term debt securities issued by the National Treasury.",
         },
     ];
-    readonly supportedCurrencies: readonly string[] = ['MXN', 'BRL'];
-    readonly supportedRails: readonly string[] = ['spei', 'pix'];
+    readonly supportedCurrencies: readonly string[] = ['BRL'];
+    readonly supportedRails: readonly string[] = ['pix'];
     private readonly config: EtherfuseConfig;
     private readonly blockchain: string;
 

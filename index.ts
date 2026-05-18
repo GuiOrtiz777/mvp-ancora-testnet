@@ -1,8 +1,16 @@
 import readline from 'node:readline';
 import { EtherfuseClient } from './src/lib/anchors/etherfuse/index.ts';
 
+// ============================================================================
+// FLUXO BRL/PIX: Fiat BRL → Crypto TESOURO via PIX payment rail
+// ============================================================================
+
 const ETHERFUSE_API_KEY = process.env.ETHERFUSE_API_AUTH_HEADER || process.env.ETHERFUSE_API_KEY;
-const ETHERFUSE_BASE_URL = process.env.ETHERFUSE_BASE_URL || 'https://api.sand.etherfuse.com';
+// Força uso do ambiente de teste/sandbox (testnet). Override por env ainda é possível
+// removendo a constante abaixo se quiser usar produção.
+const ETHERFUSE_BASE_URL = 'https://api.sand.etherfuse.com';
+
+console.log('[Config] Forçando Etherfuse testnet:', ETHERFUSE_BASE_URL);
 
 if (!ETHERFUSE_API_KEY) {
   throw new Error('Defina ETHERFUSE_API_AUTH_HEADER ou ETHERFUSE_API_KEY com o valor api_sand:<env>:<orgId>:<apiKey>');
@@ -16,14 +24,15 @@ const client = new EtherfuseClient({
 
 const PUBLIC_KEY = process.argv[2] || 'GD2DFYVOSO3K77CDU5VBYPZQRES5WSLT5HJHNRJNAPTDYQVIQ36YUG4T';
 const EMAIL = process.argv[3] || 'user@example.com';
-const SOURCE_AMOUNT = process.argv[4] || '500';
+const SOURCE_AMOUNT = process.argv[4] || '500'; // em BRL
 
+// Target asset: TESOURO (Brazilian treasury tokens on Stellar)
 const TARGET_ASSET = 'TESOURO:GC3CW7EDYRTWQ635VDIGY6S4ZUF5L6TQ7AA4MWS7LEQDBLUSZXV7UPS4';
 
-function promptEnter(message: string) {
+function waitForEnter() {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   return new Promise<void>((resolve) => {
-    rl.question(message, () => {
+    rl.question('', () => {
       rl.close();
       resolve();
     });
@@ -54,42 +63,96 @@ async function waitForFiatAccounts(customerId: string) {
 }
 
 async function main() {
-  console.log('Criando customer (onboarding hospedado)...');
+  // STEP 1: Create customer (Brazil-based)
+  console.log('=== STEP 1: Criar customer (Brazil) ===');
   const customer = await client.createCustomer({
     publicKey: PUBLIC_KEY,
     email: EMAIL,
-    country: 'BR',
+    country: 'BR', // Brasil = BRL/PIX
   });
   console.log('customer:', customer);
 
-  console.log('\nGerando URL de onboarding hospedado para o usuário escolher PIX...');
-  const kycUrl = await client.getKycUrl(customer.id, PUBLIC_KEY, customer.bankAccountId);
-  console.log('Hosted onboarding URL:', kycUrl);
-  console.log('Abra esse URL em um navegador para completar o onboarding e escolher banco PIX.');
+  // STEP 2: Gerar URL de onboarding hospedado
+  console.log('\n=== STEP 2: Gerar URL de onboarding hospedado ===');
+  const onboardingUrl = await client.getKycUrl(
+    customer.id,
+    PUBLIC_KEY,
+    customer.bankAccountId
+  );
 
-  await promptEnter('Depois de completar o onboarding, pressione ENTER para continuar... ');
+  console.log(`Hosted onboarding URL: ${onboardingUrl}`);
 
-  console.log('\nVerificando contas PIX / bancárias registradas...');
+  console.log('\n=== STEP 2.0: Enviando KYC básico ===');
+
+  await client.submitKycIdentity(customer.id, {
+    pubkey: PUBLIC_KEY,
+    identity: {
+      id: PUBLIC_KEY,
+      name: {
+        givenName: 'Guilherme',
+        familyName: 'Ortiz',
+      },
+      dateOfBirth: '1988-01-01',
+      address: {
+        street: 'Rua Teste',
+        city: 'São Paulo',
+        region: 'SP',
+        postalCode: '01000-000',
+        country: 'BR',
+      },
+      idNumbers: [
+        {
+          type: 'CPF',
+          value: '12345678900',
+        },
+      ],
+    },
+  });
+
+  console.log('✓ KYC básico enviado');
+
+  console.log(
+    '➜ Abra a URL acima, complete TODO o onboarding e pressione ENTER aqui...'
+  );
+
+  await waitForEnter();
+
+  console.log('\n=== STEP 2.1: Aceitando agreements automaticamente ===');
+
+  await client.acceptAgreements(onboardingUrl);
+
+  console.log('✓ Agreements aceitos');
+
+  // STEP 3: Validate PIX account was registered
+  console.log('\n=== STEP 3: Validar contas PIX registradas ===');
   const fiatAccounts = await waitForFiatAccounts(customer.id);
   console.log('fiatAccounts:', fiatAccounts);
 
   if (fiatAccounts.length === 0) {
-    throw new Error('Nenhuma conta PIX/bancária foi registrada. Complete o onboarding no URL exibido e aguarde alguns segundos antes de tentar novamente.');
+    throw new Error(
+      'Nenhuma conta PIX foi registrada. Você completou o onboarding e registrou uma chave PIX? Tente novamente.',
+    );
   }
 
   const bankAccountId = fiatAccounts[0].id;
+  console.log(`✓ Conta PIX encontrada: ${bankAccountId}`);
 
-  console.log('\nGerando quote BRL → TESOURO...');
+  // STEP 4: Request quote BRL → TESOURO
+  console.log('\n=== STEP 4: Solicitar quote BRL → TESOURO ===');
   const quote = await client.getQuote({
-    fromCurrency: 'BRL',
-    toCurrency: TARGET_ASSET,
+    fromCurrency: 'BRL', // Brazilian Real
+    toCurrency: TARGET_ASSET, // TESOURO on Stellar
     fromAmount: SOURCE_AMOUNT,
     customerId: customer.id,
     stellarAddress: PUBLIC_KEY,
   });
+  console.log(`Quote válido por: ${quote.expiresAt}`);
+  console.log(`Taxa: ${quote.fee} BRL`);
+  console.log(`Você receberá: ${quote.toAmount} TESOURO`);
   console.log('quote:', quote);
 
-  console.log('\nCriando onramp BRL → TESOURO...');
+  // STEP 5: Create on-ramp order (BRL → TESOURO via PIX)
+  console.log('\n=== STEP 5: Criar ordem onramp (BRL → TESOURO) ===');
   const onRamp = await client.createOnRamp({
     customerId: customer.id,
     quoteId: quote.id,
@@ -99,7 +162,9 @@ async function main() {
     amount: quote.fromAmount,
     bankAccountId,
   });
-  console.log('onRamp:', onRamp);
+  console.log('✓ Ordem criada com sucesso!');
+  console.log('\nInstruções de pagamento (PIX):', onRamp.paymentInstructions);
+  console.log('\nResposta completa:', onRamp);
 }
 
 main().catch((error) => {
