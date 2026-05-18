@@ -149,7 +149,7 @@ await etherfuse.submitKycDocuments(customerId, publicKey, [
 Accept legal agreements via the presigned onboarding URL:
 
 ```typescript
-await etherfuse.acceptAgreements(presignedUrl);
+// await etherfuse.acceptAgreements(presignedUrl);
 ```
 
 Check KYC status at any time:

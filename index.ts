@@ -112,16 +112,10 @@ async function main() {
   console.log('✓ KYC básico enviado');
 
   console.log(
-    '➜ Abra a URL acima, complete TODO o onboarding e pressione ENTER aqui...'
+    '➜ Abra a URL acima, complete TODO o onboarding, incluindo agreements, e pressione ENTER aqui...'
   );
 
   await waitForEnter();
-
-  console.log('\n=== STEP 2.1: Aceitando agreements automaticamente ===');
-
-  await client.acceptAgreements(onboardingUrl);
-
-  console.log('✓ Agreements aceitos');
 
   // STEP 3: Validate PIX account was registered
   console.log('\n=== STEP 3: Validar contas PIX registradas ===');
